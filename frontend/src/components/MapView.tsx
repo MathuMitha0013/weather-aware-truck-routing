@@ -222,7 +222,7 @@ export const MapView = memo(function MapView({
           "text-field": ["get", "label"],
           "text-offset": [0, -1.5],
           "text-size": 12,
-          "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+          "text-font": ["Noto Sans Bold"],
         },
         paint: {
           "text-color": "#10242b",
@@ -288,6 +288,13 @@ export const MapView = memo(function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    if (map.getLayer("basemap-bg")) {
+      map.setPaintProperty(
+        "basemap-bg",
+        "background-color",
+        theme === "dark" ? "#0a1a20" : "#eef3f5",
+      );
+    }
     if (map.getLayer("basemap-light")) {
       map.setLayoutProperty("basemap-light", "visibility", theme === "light" ? "visible" : "none");
     }

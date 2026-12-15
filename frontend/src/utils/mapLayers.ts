@@ -35,43 +35,48 @@ export const RISK_PALETTE: Record<"light" | "dark", Record<number, string>> = {
 export function createBasemapStyle(theme: "light" | "dark"): StyleSpecification {
   return {
     version: 8,
+    glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
     sources: {
-      "carto-light": {
+      "osm-tiles": {
         type: "raster",
-        tiles: [
-          "https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
-          "https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
-          "https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
-        ],
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
         tileSize: 256,
-        attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-      },
-      "carto-dark": {
-        type: "raster",
-        tiles: [
-          "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-          "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-          "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-        ],
-        tileSize: 256,
-        attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+        maxzoom: 19,
+        attribution: "&copy; OpenStreetMap contributors",
       },
     },
     layers: [
       {
+        id: "basemap-bg",
+        type: "background",
+        paint: {
+          "background-color": theme === "dark" ? "#0a1a20" : "#eef3f5",
+        },
+      },
+      {
         id: "basemap-light",
         type: "raster",
-        source: "carto-light",
+        source: "osm-tiles",
         layout: {
           visibility: theme === "light" ? "visible" : "none",
+        },
+        paint: {
+          "raster-saturation": -0.2,
+          "raster-brightness-min": 0.04,
         },
       },
       {
         id: "basemap-dark",
         type: "raster",
-        source: "carto-dark",
+        source: "osm-tiles",
         layout: {
           visibility: theme === "dark" ? "visible" : "none",
+        },
+        paint: {
+          "raster-brightness-min": 0.04,
+          "raster-brightness-max": 0.42,
+          "raster-saturation": -0.75,
+          "raster-contrast": 0.3,
         },
       },
     ],
