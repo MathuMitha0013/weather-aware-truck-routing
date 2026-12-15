@@ -1,9 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type Popup } from "maplibre-gl";
+import { fetchRouteHeatmap } from "../api/client";
 import { ForecastSlider } from "./ForecastSlider";
 import { RiskLevelIcon } from "./Icons";
-import type { HeatmapVariable, MapLayerMode, RiskLevel, RouteResult } from "../types/trip";
+import type {
+  HeatmapVariable,
+  IntervalMiles,
+  MapLayerMode,
+  RiskLevel,
+  RouteResult,
+} from "../types/trip";
 import { LEVEL_LABELS } from "../utils/format";
+import {
+  buildHeatmapColorExpression,
+  buildHeatmapRadiusExpression,
+  buildHeatmapWeightExpression,
+} from "../utils/heatmapExpressions";
 import {
   buildCheckpointsGeoJson,
   buildEndpointsGeoJson,
@@ -20,35 +33,38 @@ interface MapViewProps {
   theme: "light" | "dark";
   layer: MapLayerMode;
   heatKind: HeatmapVariable;
-  forecastHour: number;
   departureIso: string;
+  loadLb: number;
+  intervalMiles: IntervalMiles;
   onSelectRoute: (routeId: string) => void;
   onSelectCheckpoint: (index: number | null) => void;
   onLayerChange: (layer: MapLayerMode) => void;
   onHeatKindChange: (kind: HeatmapVariable) => void;
-  onForecastHourChange: (hour: number) => void;
 }
 
 const LEVELS: RiskLevel[] = [0, 1, 2, 3, 4];
+const EMPTY_HEATMAP = { type: "FeatureCollection" as const, features: [] };
 
-export function MapView({
+export const MapView = memo(function MapView({
   routes,
   selectedRouteId,
   highlightedCheckpoint,
   theme,
   layer,
   heatKind,
-  forecastHour,
   departureIso,
+  loadLb,
+  intervalMiles,
   onSelectRoute,
   onSelectCheckpoint,
   onLayerChange,
   onHeatKindChange,
-  onForecastHourChange,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const popupRef = useRef<Popup | null>(null);
+  const hourRef = useRef(0);
+  const rafRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapFailed, setMapFailed] = useState(false);
 
@@ -56,12 +72,35 @@ export function MapView({
   routesRef.current = routes;
   const selectedRouteIdRef = useRef(selectedRouteId);
   selectedRouteIdRef.current = selectedRouteId;
+  const heatKindRef = useRef(heatKind);
+  heatKindRef.current = heatKind;
   const onSelectRouteRef = useRef(onSelectRoute);
   onSelectRouteRef.current = onSelectRoute;
   const onSelectCheckpointRef = useRef(onSelectCheckpoint);
   onSelectCheckpointRef.current = onSelectCheckpoint;
 
   const selectedRoute = routes.find((r) => r.id === selectedRouteId) ?? routes[0] ?? null;
+
+  const heatmapQuery = useQuery({
+    queryKey: [
+      "route-heatmap",
+      selectedRoute?.id ?? null,
+      selectedRoute?.geometry ?? null,
+      departureIso,
+      loadLb,
+      intervalMiles,
+    ],
+    queryFn: () =>
+      fetchRouteHeatmap({
+        geometry: selectedRoute!.geometry,
+        departure_iso: departureIso,
+        load_lb: loadLb,
+        interval_miles: intervalMiles,
+      }),
+    enabled: Boolean(selectedRoute),
+    staleTime: 30 * 60 * 1000,
+    retry: 1,
+  });
 
   // Initialize MapLibre instance once
   useEffect(() => {
@@ -85,6 +124,26 @@ export function MapView({
     mapRef.current = map;
 
     map.on("load", () => {
+      map.addSource("heatmap-source", {
+        type: "geojson",
+        data: EMPTY_HEATMAP,
+      });
+      map.addLayer({
+        id: "corridor-heatmap",
+        type: "heatmap",
+        source: "heatmap-source",
+        layout: {
+          visibility: "none",
+        },
+        paint: {
+          "heatmap-weight": buildHeatmapWeightExpression(0, heatKindRef.current),
+          "heatmap-intensity": 1.25,
+          "heatmap-color": buildHeatmapColorExpression(heatKindRef.current),
+          "heatmap-radius": buildHeatmapRadiusExpression(),
+          "heatmap-opacity": 0.78,
+        },
+      });
+
       map.addSource("routes-source", {
         type: "geojson",
         data: buildRoutesGeoJson([], null, theme),
@@ -212,6 +271,10 @@ export function MapView({
 
     return () => {
       ro.disconnect();
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
       popupRef.current?.remove();
       popupRef.current = null;
       map.remove();
@@ -255,6 +318,53 @@ export function MapView({
     const endSource = map.getSource("endpoints-source") as GeoJSONSource | undefined;
     endSource?.setData(buildEndpointsGeoJson(selectedRoute));
   }, [routes, selectedRoute, selectedRouteId, highlightedCheckpoint, theme, mapReady]);
+
+  // Update heatmap source ONLY when fetched corridor data changes (never on slider scrub)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const heatSource = map.getSource("heatmap-source") as GeoJSONSource | undefined;
+    if (!heatSource) return;
+    heatSource.setData(heatmapQuery.data ?? EMPTY_HEATMAP);
+  }, [heatmapQuery.data, mapReady]);
+
+  // Reset slider hour ref when a new trip's routes load
+  useEffect(() => {
+    hourRef.current = 0;
+  }, [routes]);
+
+  // Toggle heatmap visibility and variable paint properties
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !map.getLayer("corridor-heatmap")) return;
+    map.setLayoutProperty(
+      "corridor-heatmap",
+      "visibility",
+      layer === "heat" ? "visible" : "none",
+    );
+    map.setPaintProperty("corridor-heatmap", "heatmap-color", buildHeatmapColorExpression(heatKind));
+    map.setPaintProperty(
+      "corridor-heatmap",
+      "heatmap-weight",
+      buildHeatmapWeightExpression(hourRef.current, heatKind),
+    );
+  }, [layer, heatKind, mapReady]);
+
+  // rAF-throttled paint-only update during slider scrub (0 setData, 0 network, 0 React re-renders)
+  const handleSliderHour = useCallback((nextHour: number) => {
+    hourRef.current = nextHour;
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      const map = mapRef.current;
+      if (!map || !map.getLayer("corridor-heatmap")) return;
+      map.setPaintProperty(
+        "corridor-heatmap",
+        "heatmap-weight",
+        buildHeatmapWeightExpression(hourRef.current, heatKindRef.current),
+      );
+    });
+  }, []);
 
   // Fit bounds when routes or selected route changes
   useEffect(() => {
@@ -351,6 +461,16 @@ export function MapView({
         )}
       </div>
 
+      {layer === "heat" && selectedRoute && (heatmapQuery.isLoading || heatmapQuery.isError) && (
+        <div className="map-ctl map-ctl--tr">
+          <div className="panelbox">
+            {heatmapQuery.isLoading
+              ? "Loading corridor heatmap…"
+              : "Corridor heatmap unavailable"}
+          </div>
+        </div>
+      )}
+
       <div className="map-ctl map-ctl--bl">
         <div className="panelbox">
           <ul className="legend-map">
@@ -372,11 +492,11 @@ export function MapView({
       </div>
 
       <ForecastSlider
-        hour={forecastHour}
+        key={routes[0]?.eta_iso ?? "idle"}
         departureIso={departureIso}
         disabled={routes.length === 0}
-        onHourChange={onForecastHourChange}
+        onHourChange={handleSliderHour}
       />
     </section>
   );
-}
+});

@@ -22,7 +22,6 @@ export function App() {
   const [highlightedCp, setHighlightedCp] = useState<number | null>(null);
   const [layer, setLayer] = useState<MapLayerMode>("routes");
   const [heatKind, setHeatKind] = useState<HeatmapVariable>("overall");
-  const [forecastHour, setForecastHour] = useState(0);
 
   const mutation = useMutation({
     mutationFn: analyzeRoutes,
@@ -44,6 +43,11 @@ export function App() {
   const handleRetry = useCallback(() => {
     if (lastRequest) mutation.mutate(lastRequest);
   }, [lastRequest, mutation]);
+
+  const handleSelectRoute = useCallback((id: string) => {
+    setSelectedRouteId(id);
+    setHighlightedCp(null);
+  }, []);
 
   const data = mutation.data;
   const selectedRoute = useMemo(() => {
@@ -118,10 +122,7 @@ export function App() {
                       selected={selectedRoute?.id === route.id}
                       recommended={data.recommended_route_id === route.id}
                       isFastest={route.duration_s === fastestDuration}
-                      onSelect={(id) => {
-                        setSelectedRouteId(id);
-                        setHighlightedCp(null);
-                      }}
+                      onSelect={handleSelectRoute}
                       onArrowNav={handleArrowNav}
                     />
                   ))}
@@ -147,16 +148,13 @@ export function App() {
           theme={theme}
           layer={layer}
           heatKind={heatKind}
-          forecastHour={forecastHour}
           departureIso={data?.departure_iso ?? departureIso}
-          onSelectRoute={(id) => {
-            setSelectedRouteId(id);
-            setHighlightedCp(null);
-          }}
+          loadLb={lastRequest?.load_lb ?? 45000}
+          intervalMiles={lastRequest?.interval_miles ?? 25}
+          onSelectRoute={handleSelectRoute}
           onSelectCheckpoint={setHighlightedCp}
           onLayerChange={setLayer}
           onHeatKindChange={setHeatKind}
-          onForecastHourChange={setForecastHour}
         />
       </main>
 

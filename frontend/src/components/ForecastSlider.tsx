@@ -1,8 +1,7 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { PauseIcon, PlayIcon } from "./Icons";
 
 interface ForecastSliderProps {
-  hour: number;
   departureIso: string;
   disabled?: boolean;
   onHourChange: (hour: number) => void;
@@ -11,20 +10,27 @@ interface ForecastSliderProps {
 const TICKS = [0, 6, 12, 18, 24, 30, 36, 42, 48];
 
 export const ForecastSlider = memo(function ForecastSlider({
-  hour,
   departureIso,
   disabled = false,
   onHourChange,
 }: ForecastSliderProps) {
+  // Local hour state keeps slider scrubbing isolated from the rest of the app tree.
+  const [hour, setHour] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const onHourChangeRef = useRef(onHourChange);
+  onHourChangeRef.current = onHourChange;
 
   useEffect(() => {
     if (!playing || disabled) return;
     const id = window.setInterval(() => {
-      onHourChange((hour + 1) % 49);
+      setHour((prev) => {
+        const next = (prev + 1) % 49;
+        onHourChangeRef.current(next);
+        return next;
+      });
     }, 450);
     return () => window.clearInterval(id);
-  }, [playing, disabled, hour, onHourChange]);
+  }, [playing, disabled]);
 
   useEffect(() => {
     if (disabled && playing) setPlaying(false);
@@ -78,7 +84,11 @@ export const ForecastSlider = memo(function ForecastSlider({
           disabled={disabled}
           aria-label="Hours from departure"
           aria-valuetext={labelText}
-          onChange={(e) => onHourChange(Number(e.target.value))}
+          onChange={(e) => {
+            const next = Number(e.target.value);
+            setHour(next);
+            onHourChangeRef.current(next);
+          }}
         />
         <div className="ticks">
           {TICKS.map((h) => (
