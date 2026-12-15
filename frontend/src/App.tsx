@@ -144,10 +144,16 @@ export function App() {
           routes={data?.routes ?? []}
           selectedRouteId={selectedRoute?.id ?? null}
           highlightedCheckpoint={highlightedCp}
+          theme={theme}
           layer={layer}
           heatKind={heatKind}
           forecastHour={forecastHour}
           departureIso={data?.departure_iso ?? departureIso}
+          onSelectRoute={(id) => {
+            setSelectedRouteId(id);
+            setHighlightedCp(null);
+          }}
+          onSelectCheckpoint={setHighlightedCp}
           onLayerChange={setLayer}
           onHeatKindChange={setHeatKind}
           onForecastHourChange={setForecastHour}
