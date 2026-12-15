@@ -228,6 +228,17 @@ def test_ors_geocoding_and_hgv_routing_parse_response():
     assert routes[0].segment_durations_s is not None
     assert sum(routes[0].segment_durations_s) == pytest.approx(7200.0)
 
+    def wp_handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        body = json.loads(request.content.decode())
+        assert body["radiuses"] == [5000, 50000, 5000]
+        return route_handler(request)
+
+    wp_routing = OpenRouteServiceRoutingProvider("ors-test-key", transport=httpx.MockTransport(wp_handler))
+    wp_routes = wp_routing.get_routes((39.7, -105.0), (39.7, -103.0), waypoints=[(40.2, -104.0)])
+    assert len(wp_routes) == 1
+
 
 def test_provider_registry_precedence(settings):
     settings.MAPBOX_TOKEN = ""

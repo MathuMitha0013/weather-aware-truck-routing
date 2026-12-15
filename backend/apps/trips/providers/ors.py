@@ -160,6 +160,9 @@ class OpenRouteServiceRoutingProvider(RoutingProvider):
             "coordinates": [[float(lng), float(lat)] for lat, lng in pts],
             "instructions": True,
         }
+        if waypoints:
+            # Allow synthetic via-waypoints in rural areas to snap to the nearest highway
+            body["radiuses"] = [5000] + [50000] * len(waypoints) + [5000]
 
         # ORS alternative_routes is supported only on shorter routes (< ~100 km);
         # longer trips fall back cleanly to our via-waypoint generator in analyze.py.
