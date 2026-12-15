@@ -11,14 +11,12 @@ import { TopBar } from "./components/TopBar";
 import { TripForm } from "./components/TripForm";
 import { useTheme } from "./hooks/useTheme";
 import type { AnalyzeRequest, HeatmapVariable, MapLayerMode } from "./types/trip";
-import { defaultDepartureInTimezone } from "./utils/format";
+import { defaultDepartureLocal } from "./utils/format";
 
 export function App() {
   const { theme, toggleTheme } = useTheme();
   const [methodologyOpen, setMethodologyOpen] = useState(false);
-  const [departureIso, setDepartureIso] = useState(() =>
-    defaultDepartureInTimezone("America/Denver"),
-  );
+  const [departureIso, setDepartureIso] = useState(defaultDepartureLocal);
   const [lastRequest, setLastRequest] = useState<AnalyzeRequest | null>(null);
   const [analysisSeq, setAnalysisSeq] = useState(0);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);

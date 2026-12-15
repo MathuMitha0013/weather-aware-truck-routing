@@ -144,6 +144,33 @@ const MOCK_HEATMAP: HeatmapResponse = {
   ],
 };
 
+function mockApiFetch(analyzeBody: AnalyzeResponse = MOCK_ANALYZE) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/geocode")) {
+      const isOrigin = url.toLowerCase().includes("denver");
+      const suggestions = isOrigin
+        ? [{ label: "Denver, CO", lat: 39.7392, lng: -104.9903, timezone: "America/Denver" }]
+        : [{ label: "Kansas City, MO", lat: 39.0997, lng: -94.5786, timezone: "America/Chicago" }];
+      return new Response(JSON.stringify({ suggestions }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    const body = url.includes("/routes/heatmap") ? MOCK_HEATMAP : analyzeBody;
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+}
+
+function fillTripAndSubmit() {
+  fireEvent.change(screen.getByLabelText(/Origin/i), { target: { value: "Denver, CO" } });
+  fireEvent.change(screen.getByLabelText(/Destination/i), { target: { value: "Kansas City, MO" } });
+  fireEvent.click(screen.getByRole("button", { name: /Analyze routes/i }));
+}
+
 describe("App full-flow & regression tests", () => {
   beforeEach(() => {
     vi.stubGlobal(
@@ -156,18 +183,28 @@ describe("App full-flow & regression tests", () => {
     );
   });
 
-  it("analyzes routes, shows unverified warning, resets slider on re-analyze, and formats origin TZ", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        const body = url.includes("/routes/heatmap") ? MOCK_HEATMAP : MOCK_ANALYZE;
-        return new Response(JSON.stringify(body), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }),
+  it("renders empty origin/destination with example placeholders and validates empty submit", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <App />
+      </QueryClientProvider>,
     );
+
+    const originInput = screen.getByLabelText(/Origin/i);
+    const destInput = screen.getByLabelText(/Destination/i);
+    expect(originInput).toHaveValue("");
+    expect(originInput).toHaveAttribute("placeholder", "e.g. Denver, CO");
+    expect(destInput).toHaveValue("");
+    expect(destInput).toHaveAttribute("placeholder", "e.g. Kansas City, MO");
+
+    fireEvent.click(screen.getByRole("button", { name: /Analyze routes/i }));
+    expect(await screen.findByText(/Enter an origin city or address/i)).toBeInTheDocument();
+    expect(screen.getByText(/Enter a destination city or address/i)).toBeInTheDocument();
+  });
+
+  it("analyzes routes, shows unverified warning, resets slider on re-analyze, and formats origin TZ", async () => {
+    vi.stubGlobal("fetch", mockApiFetch());
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -177,16 +214,14 @@ describe("App full-flow & regression tests", () => {
     );
 
     expect(screen.getByText(/No routes analyzed yet/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Analyze routes/i }));
+    fillTripAndSubmit();
 
     await waitFor(() => {
       expect(screen.getByText(/Recommended: Route B/i)).toBeInTheDocument();
     });
 
-    // Unverified Weather shown on Route A card (91.7% coverage)
     expect(screen.getByText(/Unverified Weather: 92% forecast coverage/i)).toBeInTheDocument();
 
-    // Origin timezone (MST) displayed in slider label
     const slider = screen.getByRole("slider", { name: /Hours from departure/i });
     fireEvent.change(slider, { target: { value: "12" } });
     expect(screen.getByText(/Forecast time: \+12h/i)).toBeInTheDocument();
@@ -198,7 +233,6 @@ describe("App full-flow & regression tests", () => {
       expect(screen.getByText(/Forecast time: \+0h/i)).toBeInTheDocument();
     });
 
-    // Select Route A card and verify checkpoint table switches to Route A & shows load reason
     fireEvent.click(screen.getByRole("radio", { name: /Route A/i }));
     expect(screen.getByText(/Checkpoints: Route A/i)).toBeInTheDocument();
     expect(
@@ -226,17 +260,7 @@ describe("App full-flow & regression tests", () => {
       })),
     };
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        const body = url.includes("/routes/heatmap") ? MOCK_HEATMAP : allUnverifiedResp;
-        return new Response(JSON.stringify(body), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }),
-    );
+    vi.stubGlobal("fetch", mockApiFetch(allUnverifiedResp));
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -245,9 +269,11 @@ describe("App full-flow & regression tests", () => {
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Analyze routes/i }));
+    fillTripAndSubmit();
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /Reliable recommendation unavailable/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: /Reliable recommendation unavailable/i }),
+      ).toBeInTheDocument();
     });
   });
 
@@ -270,10 +296,13 @@ describe("App full-flow & regression tests", () => {
     );
 
     fireEvent.change(screen.getByLabelText(/Origin/i), { target: { value: "Unknown Place XYZ" } });
+    fireEvent.change(screen.getByLabelText(/Destination/i), { target: { value: "Kansas City, MO" } });
     fireEvent.click(screen.getByRole("button", { name: /Analyze routes/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Location search is temporarily unavailable\./i)).toBeInTheDocument();
+      expect(
+        screen.getAllByText(/Location search is temporarily unavailable\./i).length,
+      ).toBeGreaterThanOrEqual(1);
     });
   });
 });

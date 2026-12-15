@@ -7,6 +7,7 @@ import { defaultDepartureInTimezone } from "../utils/format";
 interface LocationAutocompleteProps {
   id: string;
   label: string;
+  placeholder?: string;
   value: LocationInput | null;
   text: string;
   error?: string;
@@ -17,6 +18,7 @@ interface LocationAutocompleteProps {
 function LocationAutocomplete({
   id,
   label,
+  placeholder,
   value,
   text,
   error,
@@ -71,6 +73,7 @@ function LocationAutocomplete({
         id={id}
         type="text"
         value={text}
+        placeholder={placeholder}
         autoComplete="off"
         role="combobox"
         aria-expanded={showList}
@@ -127,19 +130,6 @@ interface TripFormProps {
   onSubmit: (request: AnalyzeRequest) => void;
 }
 
-const DEFAULT_ORIGIN: LocationInput = {
-  label: "Denver, CO",
-  lat: 39.7392,
-  lng: -104.9903,
-  timezone: "America/Denver",
-};
-const DEFAULT_DEST: LocationInput = {
-  label: "Kansas City, MO",
-  lat: 39.0997,
-  lng: -94.5786,
-  timezone: "America/Chicago",
-};
-
 export function TripForm({
   isLoading,
   serverErrors,
@@ -147,10 +137,10 @@ export function TripForm({
   onDepartureChange,
   onSubmit,
 }: TripFormProps) {
-  const [originText, setOriginText] = useState(DEFAULT_ORIGIN.label);
-  const [originLoc, setOriginLoc] = useState<LocationInput | null>(DEFAULT_ORIGIN);
-  const [destText, setDestText] = useState(DEFAULT_DEST.label);
-  const [destLoc, setDestLoc] = useState<LocationInput | null>(DEFAULT_DEST);
+  const [originText, setOriginText] = useState("");
+  const [originLoc, setOriginLoc] = useState<LocationInput | null>(null);
+  const [destText, setDestText] = useState("");
+  const [destLoc, setDestLoc] = useState<LocationInput | null>(null);
   const [loadText, setLoadText] = useState("45000");
   const [interval, setIntervalMiles] = useState<IntervalMiles>(25);
   const [departureTouched, setDepartureTouched] = useState(false);
@@ -266,6 +256,7 @@ export function TripForm({
       <LocationAutocomplete
         id="origin"
         label="Origin"
+        placeholder="e.g. Denver, CO"
         value={originLoc}
         text={originText}
         error={errors.origin ?? serverErrors?.origin?.[0]}
@@ -279,6 +270,7 @@ export function TripForm({
       <LocationAutocomplete
         id="dest"
         label="Destination"
+        placeholder="e.g. Kansas City, MO"
         value={destLoc}
         text={destText}
         error={errors.destination ?? serverErrors?.destination?.[0]}

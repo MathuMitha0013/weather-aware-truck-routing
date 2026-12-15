@@ -52,34 +52,36 @@ export function formatNumber(value: number, decimals = 0): string {
   });
 }
 
-export function defaultDepartureInTimezone(timeZone = "America/Denver"): string {
+export function defaultDepartureInTimezone(timeZone?: string): string {
   const target = new Date(Date.now() + 3600_000);
-  try {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(target);
-    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-    const year = get("year");
-    const month = get("month");
-    const day = get("day");
-    const hour = get("hour").padStart(2, "0");
-    if (year && month && day && hour) {
-      return `${year}-${month}-${day}T${hour}:00`;
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(target);
+      const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+      const year = get("year");
+      const month = get("month");
+      const day = get("day");
+      const hour = get("hour").padStart(2, "0");
+      if (year && month && day && hour) {
+        return `${year}-${month}-${day}T${hour}:00`;
+      }
+    } catch {
+      // Fallback below if an invalid IANA timezone is passed
     }
-  } catch {
-    // Fallback below if an invalid IANA timezone is passed
   }
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:00`;
 }
 
 export function defaultDepartureLocal(): string {
-  return defaultDepartureInTimezone("America/Denver");
+  return defaultDepartureInTimezone();
 }
 
 export interface RiskBarSegment {

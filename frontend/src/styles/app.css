@@ -195,6 +195,11 @@ select {
   width: 100%;
 }
 
+.field input::placeholder {
+  color: var(--muted);
+  opacity: 0.72;
+}
+
 .field__help {
   font-size: var(--fs-xs);
   color: var(--muted);
