@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime, timezone
 from typing import Sequence
 
@@ -77,6 +78,14 @@ class OpenMeteoWeatherProvider(WeatherProvider):
         if not coordinates:
             return {}
 
+        now_utc = datetime.now(timezone.utc)
+        needed_days = max(
+            2,
+            min(
+                self.forecast_days,
+                math.ceil((end_utc.astimezone(timezone.utc) - now_utc).total_seconds() / 86400.0) + 1,
+            ),
+        )
         hour_bucket = start_utc.astimezone(timezone.utc).strftime("%Y%m%d%H")
         results: dict[tuple[float, float], list[HourlyWeatherPoint]] = {}
         rounded_to_originals: dict[tuple[float, float], list[tuple[float, float]]] = {}
@@ -87,7 +96,7 @@ class OpenMeteoWeatherProvider(WeatherProvider):
 
         missing_keys: list[tuple[float, float]] = []
         for r_key in rounded_to_originals:
-            cache_key = f"wx:om:{r_key[0]:.2f}:{r_key[1]:.2f}:{hour_bucket}:{self.forecast_days}"
+            cache_key = f"wx:om:{r_key[0]:.2f}:{r_key[1]:.2f}:{hour_bucket}:{needed_days}"
             cached = cache.get(cache_key)
             if cached is not None:
                 for orig in rounded_to_originals[r_key]:
@@ -108,7 +117,7 @@ class OpenMeteoWeatherProvider(WeatherProvider):
                     "hourly": "wind_speed_10m,wind_gusts_10m,rain,snowfall,precipitation",
                     "wind_speed_unit": "mph",
                     "timezone": "UTC",
-                    "forecast_days": self.forecast_days,
+                    "forecast_days": needed_days,
                 },
                 timeout_s=self.timeout_s,
                 provider_name="Open-Meteo",
@@ -124,7 +133,7 @@ class OpenMeteoWeatherProvider(WeatherProvider):
             for r_key, item in zip(batch, items):
                 series = _parse_location_series(item)
                 cache_key = (
-                    f"wx:om:{r_key[0]:.2f}:{r_key[1]:.2f}:{hour_bucket}:{self.forecast_days}"
+                    f"wx:om:{r_key[0]:.2f}:{r_key[1]:.2f}:{hour_bucket}:{needed_days}"
                 )
                 cache.set(cache_key, series, timeout=self.cache_ttl_s)
                 for orig in rounded_to_originals[r_key]:

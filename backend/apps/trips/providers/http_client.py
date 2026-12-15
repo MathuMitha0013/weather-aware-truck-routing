@@ -46,6 +46,10 @@ def request_json(
                     json=json_body,
                     headers=req_headers,
                 )
+                if resp.status_code == 429:
+                    retry_after = resp.headers.get("retry-after", "")
+                    if (retry_after.isdigit() and int(retry_after) > 30) or "daily" in resp.text.lower():
+                        raise UpstreamProviderError(f"{provider_name} returned HTTP 429.")
                 if resp.status_code in _RETRYABLE_STATUS and attempt < max_retries:
                     time.sleep(backoff_base_s * (2**attempt))
                     continue

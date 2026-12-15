@@ -9,6 +9,7 @@ from django.core.cache import cache
 from apps.trips.providers.base import UpstreamProviderError
 from apps.trips.providers.http_client import sanitize_message
 from apps.trips.providers.mapbox import MapboxGeocodingProvider, MapboxRoutingProvider
+from apps.trips.providers.metno import MetNoWeatherProvider, ResilientWeatherProvider
 from apps.trips.providers.openmeteo import OpenMeteoWeatherProvider
 from apps.trips.providers.ors import (
     OpenRouteServiceGeocodingProvider,
@@ -241,3 +242,40 @@ def test_provider_registry_precedence(settings):
     settings.MAPBOX_TOKEN = "mb-token"
     assert isinstance(get_geocoding_provider(), MapboxGeocodingProvider)
     assert isinstance(get_routing_provider(), MapboxRoutingProvider)
+
+
+def test_metno_fallback_on_openmeteo_429():
+    def om_429(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"retry-after": "3600"}, text="Daily limit exceeded")
+
+    def metno_ok(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "properties": {
+                    "timeseries": [
+                        {
+                            "time": "2026-12-16T12:00:00Z",
+                            "data": {
+                                "instant": {"details": {"air_temperature": 5.0, "wind_speed": 10.0}},
+                                "next_1_hours": {
+                                    "summary": {"symbol_code": "rain"},
+                                    "details": {"precipitation_amount": 25.4},
+                                },
+                            },
+                        }
+                    ]
+                }
+            },
+        )
+
+    om = OpenMeteoWeatherProvider(transport=httpx.MockTransport(om_429))
+    metno = MetNoWeatherProvider(transport=httpx.MockTransport(metno_ok))
+    resilient = ResilientWeatherProvider(primary=om, fallback=metno)
+
+    dep = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    res = resilient.get_hourly_forecast([(39.74, -104.99)], dep, dep)
+    pt = res[(39.74, -104.99)][0]
+    assert pt.wind_mph == pytest.approx(22.369, rel=1e-2)
+    assert pt.rain_in_hr == pytest.approx(1.0)
+    assert pt.snow_in_hr == pytest.approx(0.0)

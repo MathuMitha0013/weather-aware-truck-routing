@@ -82,9 +82,9 @@ def _build_step_durations_and_roads(
 
 
 class OpenRouteServiceGeocodingProvider(GeocodingProvider):
-    """Pelias-based autocomplete via OpenRouteService."""
+    """Pelias-based autocomplete via OpenRouteService (HeiGIT API)."""
 
-    BASE_URL = "https://api.openrouteservice.org/geocode/autocomplete"
+    BASE_URL = "https://api.heigit.org/pelias/v1/autocomplete"
 
     def __init__(
         self,
@@ -130,9 +130,9 @@ class OpenRouteServiceGeocodingProvider(GeocodingProvider):
 
 
 class OpenRouteServiceRoutingProvider(RoutingProvider):
-    """Truck (driving-hgv) or car routing via OpenRouteService v2 GeoJSON API."""
+    """Truck (driving-hgv) or car routing via OpenRouteService v2 GeoJSON API (HeiGIT)."""
 
-    BASE_URL = "https://api.openrouteservice.org/v2/directions"
+    BASE_URL = "https://api.heigit.org/openrouteservice/v2/directions"
 
     def __init__(
         self,

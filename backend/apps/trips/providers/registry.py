@@ -6,6 +6,7 @@ from django.conf import settings
 
 from .base import GeocodingProvider, RoutingProvider, WeatherProvider
 from .mapbox import MapboxGeocodingProvider, MapboxRoutingProvider
+from .metno import MetNoWeatherProvider, ResilientWeatherProvider
 from .openmeteo import OpenMeteoWeatherProvider
 from .ors import OpenRouteServiceGeocodingProvider, OpenRouteServiceRoutingProvider
 from .osm import OsrmRoutingProvider, PhotonGeocodingProvider
@@ -39,8 +40,12 @@ def get_routing_provider() -> RoutingProvider:
 
 
 def get_weather_provider() -> WeatherProvider:
-    return OpenMeteoWeatherProvider(
+    timeout_s = float(getattr(settings, "PROVIDER_TIMEOUT_S", 12.0))
+    cache_ttl_s = int(getattr(settings, "PROVIDER_CACHE_TTL_S", 1800))
+    primary = OpenMeteoWeatherProvider(
         forecast_days=int(getattr(settings, "OPENMETEO_FORECAST_DAYS", 16)),
-        timeout_s=float(getattr(settings, "PROVIDER_TIMEOUT_S", 12.0)),
-        cache_ttl_s=int(getattr(settings, "PROVIDER_CACHE_TTL_S", 1800)),
+        timeout_s=timeout_s,
+        cache_ttl_s=cache_ttl_s,
     )
+    fallback = MetNoWeatherProvider(timeout_s=timeout_s, cache_ttl_s=cache_ttl_s)
+    return ResilientWeatherProvider(primary=primary, fallback=fallback)

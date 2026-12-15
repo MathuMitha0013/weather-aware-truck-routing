@@ -114,16 +114,17 @@ def build_corridor_heatmap(
     # Enforce hard cap
     grid_points = grid_points[:MAX_HEATMAP_POINTS]
 
-    # Single batched call (increase chunk_size temporarily if provider supports it)
-    if hasattr(weather_provider, "chunk_size"):
-        orig_chunk = weather_provider.chunk_size
-        weather_provider.chunk_size = max(orig_chunk, len(grid_points))
+    # Single batched call (increase chunk_size temporarily if provider or wrapped primary supports it)
+    target_provider = getattr(weather_provider, "primary", weather_provider)
+    if hasattr(target_provider, "chunk_size"):
+        orig_chunk = target_provider.chunk_size
+        target_provider.chunk_size = max(orig_chunk, len(grid_points))
         try:
             forecasts = weather_provider.get_hourly_forecast(
                 grid_points, dep_utc, dep_utc + timedelta(hours=HEATMAP_HOURS)
             )
         finally:
-            weather_provider.chunk_size = orig_chunk
+            target_provider.chunk_size = orig_chunk
     else:
         forecasts = weather_provider.get_hourly_forecast(
             grid_points, dep_utc, dep_utc + timedelta(hours=HEATMAP_HOURS)
