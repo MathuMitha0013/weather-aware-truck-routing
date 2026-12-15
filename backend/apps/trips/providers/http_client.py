@@ -22,7 +22,9 @@ def sanitize_message(text: str) -> str:
 def request_json(
     url: str,
     *,
+    method: str = "GET",
     params: dict[str, Any] | None = None,
+    json_body: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
     timeout_s: float = 12.0,
     max_retries: int = 2,
@@ -30,14 +32,20 @@ def request_json(
     provider_name: str = "Upstream service",
     transport: httpx.BaseTransport | None = None,
 ) -> Any:
-    """Execute a GET request returning parsed JSON with retries and exponential backoff."""
+    """Execute an HTTP request returning parsed JSON with retries and exponential backoff."""
     req_headers = {"Accept": "application/json", **(headers or {})}
     last_exc: Exception | None = None
 
     with httpx.Client(timeout=timeout_s, transport=transport) as client:
         for attempt in range(max_retries + 1):
             try:
-                resp = client.get(url, params=params, headers=req_headers)
+                resp = client.request(
+                    method,
+                    url,
+                    params=params,
+                    json=json_body,
+                    headers=req_headers,
+                )
                 if resp.status_code in _RETRYABLE_STATUS and attempt < max_retries:
                     time.sleep(backoff_base_s * (2**attempt))
                     continue

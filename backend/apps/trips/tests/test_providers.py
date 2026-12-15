@@ -10,7 +10,12 @@ from apps.trips.providers.base import UpstreamProviderError
 from apps.trips.providers.http_client import sanitize_message
 from apps.trips.providers.mapbox import MapboxGeocodingProvider, MapboxRoutingProvider
 from apps.trips.providers.openmeteo import OpenMeteoWeatherProvider
+from apps.trips.providers.ors import (
+    OpenRouteServiceGeocodingProvider,
+    OpenRouteServiceRoutingProvider,
+)
 from apps.trips.providers.osm import OsrmRoutingProvider, PhotonGeocodingProvider
+from apps.trips.providers.registry import get_geocoding_provider, get_routing_provider
 
 
 @pytest.fixture(autouse=True)
@@ -156,3 +161,83 @@ def test_openmeteo_retries_on_503_then_fails_with_upstream_error():
     with pytest.raises(UpstreamProviderError):
         provider.get_hourly_forecast([(39.7, -104.9)], dep, dep)
     assert attempts == 3
+
+
+def test_ors_geocoding_and_hgv_routing_parse_response():
+    def geo_handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "ors-test-key"
+        return httpx.Response(
+            200,
+            json={
+                "features": [
+                    {
+                        "geometry": {"coordinates": [-104.9903, 39.7392]},
+                        "properties": {"label": "Denver, CO, USA"},
+                    }
+                ]
+            },
+        )
+
+    def route_handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.headers["Authorization"] == "ors-test-key"
+        assert "/driving-hgv/geojson" in str(request.url)
+        return httpx.Response(
+            200,
+            json={
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "geometry": {
+                            "type": "LineString",
+                            "coordinates": [[-105.0, 39.7], [-104.0, 39.7], [-103.0, 39.7]],
+                        },
+                        "properties": {
+                            "summary": {"distance": 160934.4, "duration": 7200.0},
+                            "segments": [
+                                {
+                                    "steps": [
+                                        {
+                                            "name": "I-70 E",
+                                            "distance": 160934.4,
+                                            "duration": 7200.0,
+                                            "way_points": [0, 2],
+                                        }
+                                    ]
+                                }
+                            ],
+                        },
+                    }
+                ],
+            },
+        )
+
+    geo = OpenRouteServiceGeocodingProvider("ors-test-key", transport=httpx.MockTransport(geo_handler))
+    suggestions = geo.search("Denver")
+    assert len(suggestions) == 1
+    assert suggestions[0].label == "Denver, CO, USA"
+
+    routing = OpenRouteServiceRoutingProvider("ors-test-key", transport=httpx.MockTransport(route_handler))
+    routes = routing.get_routes((39.7, -105.0), (39.7, -103.0))
+    assert len(routes) == 1
+    assert routes[0].distance_mi == pytest.approx(100.0)
+    assert routes[0].duration_s == pytest.approx(7200.0)
+    assert routes[0].via_summary == "I-70 E"
+    assert routes[0].segment_durations_s is not None
+    assert sum(routes[0].segment_durations_s) == pytest.approx(7200.0)
+
+
+def test_provider_registry_precedence(settings):
+    settings.MAPBOX_TOKEN = ""
+    settings.ORS_API_KEY = ""
+    assert isinstance(get_geocoding_provider(), PhotonGeocodingProvider)
+    assert isinstance(get_routing_provider(), OsrmRoutingProvider)
+
+    settings.ORS_API_KEY = "ors-key"
+    assert isinstance(get_geocoding_provider(), OpenRouteServiceGeocodingProvider)
+    assert isinstance(get_routing_provider(), OpenRouteServiceRoutingProvider)
+
+    settings.MAPBOX_TOKEN = "mb-token"
+    assert isinstance(get_geocoding_provider(), MapboxGeocodingProvider)
+    assert isinstance(get_routing_provider(), MapboxRoutingProvider)

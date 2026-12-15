@@ -15,6 +15,8 @@ env = environ.Env(
     ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1"]),
     CORS_ALLOWED_ORIGINS=(list, ["http://localhost:5173", "http://127.0.0.1:5173"]),
     MAPBOX_TOKEN=(str, ""),
+    ORS_API_KEY=(str, ""),
+    ORS_PROFILE=(str, "driving-hgv"),
     TRUCK_SPEED_FACTOR=(float, 1.0),
     REDIS_URL=(str, ""),
     OPENMETEO_FORECAST_DAYS=(int, 16),
@@ -95,6 +97,8 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # App-specific configuration
 MAPBOX_TOKEN = env("MAPBOX_TOKEN").strip()
+ORS_API_KEY = env("ORS_API_KEY").strip()
+ORS_PROFILE = env("ORS_PROFILE").strip() or "driving-hgv"
 TRUCK_SPEED_FACTOR = env("TRUCK_SPEED_FACTOR")
 OPENMETEO_FORECAST_DAYS = env("OPENMETEO_FORECAST_DAYS")
 PROVIDER_CACHE_TTL_S = env("PROVIDER_CACHE_TTL_S")

@@ -35,11 +35,16 @@ Copy `.env.example` to `.env` in the repository root:
 cp .env.example .env
 ```
 
-> **No API key required to start:** If `MAPBOX_TOKEN` is left blank, the backend automatically uses free, no-key **Photon** (geocoding) and **OSRM** (routing) providers alongside **Open-Meteo** (weather). Set `MAPBOX_TOKEN` to switch to Mapbox Geocoding & Directions.
+> **No credit card or API key required:**
+> - **Default (zero keys):** If both `MAPBOX_TOKEN` and `ORS_API_KEY` are blank, the backend uses free **Photon** (geocoding) + **OSRM** (routing) + **Open-Meteo** (weather).
+> - **Free key without credit card (recommended):** Sign up at [openrouteservice.org](https://openrouteservice.org/dev/#/signup) (2,000 truck/HGV routes/day & 1,000 geocode searches/day, no credit card) and set `ORS_API_KEY` in `.env`.
+> - **Mapbox (optional):** Set `MAPBOX_TOKEN` to switch to Mapbox Geocoding & Directions.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `MAPBOX_TOKEN` | `""` (empty) | Optional Mapbox token; enables Mapbox Geocoding & Directions when set |
+| `ORS_API_KEY` | `""` (empty) | Optional free OpenRouteService key (no credit card); enables `driving-hgv` truck routing |
+| `ORS_PROFILE` | `driving-hgv` | OpenRouteService profile (`driving-hgv` or `driving-car`) |
+| `MAPBOX_TOKEN` | `""` (empty) | Optional Mapbox token; takes precedence over `ORS_API_KEY` when set |
 | `DJANGO_SECRET_KEY` | dev key | Django cryptographic secret key (must be strong in production) |
 | `DJANGO_DEBUG` | `True` | Set `False` in production |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated host allowlist |

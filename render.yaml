@@ -17,6 +17,10 @@ services:
         sync: false
       - key: MAPBOX_TOKEN
         sync: false
+      - key: ORS_API_KEY
+        sync: false
+      - key: ORS_PROFILE
+        value: "driving-hgv"
       - key: TRUCK_SPEED_FACTOR
         value: "1.0"
       - key: REDIS_URL
