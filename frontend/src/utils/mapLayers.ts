@@ -188,7 +188,7 @@ function escapeHtml(text: string): string {
   });
 }
 
-export function formatCheckpointPopupHtml(cp: CheckpointItem): string {
+export function formatCheckpointPopupHtml(cp: CheckpointItem, timeZone?: string): string {
   const weatherLine = cp.weather.forecast_unavailable
     ? "Forecast unavailable for this ETA window"
     : `Wind ${formatNumber(cp.weather.wind_mph, 0)} mph · Rain ${formatNumber(cp.weather.rain_in_hr, 2)} in/hr · Snow ${formatNumber(cp.weather.snow_in_hr, 2)} in/hr`;
@@ -199,7 +199,7 @@ export function formatCheckpointPopupHtml(cp: CheckpointItem): string {
   return `
     <div>
       <div><strong>Mile ${formatNumber(cp.mile, 1)}: ${escapeHtml(cp.place)}</strong></div>
-      <div>ETA ${escapeHtml(formatEta(cp.eta_iso))}</div>
+      <div>ETA ${escapeHtml(formatEta(cp.eta_iso, timeZone))}</div>
       <div>${escapeHtml(weatherLine)}</div>
       <div style="margin-top:4px"><strong>Risk: ${escapeHtml(cp.risk.label)}</strong></div>
       ${reasonLine}

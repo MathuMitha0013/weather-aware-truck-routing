@@ -23,6 +23,13 @@ export function RecommendationBanner({ data, loadLb }: RecommendationBannerProps
             departure, reduce the load, or check again after the storm passes.
           </p>
         </div>
+      ) : data.all_unverified ? (
+        <div className="card banner banner--warn" role="status">
+          <h2>
+            <AlertIcon /> Reliable recommendation unavailable
+          </h2>
+          <p>{data.why.summary}</p>
+        </div>
       ) : (
         winner && (
           <div className="card banner">
@@ -33,13 +40,15 @@ export function RecommendationBanner({ data, loadLb }: RecommendationBannerProps
             <details>
               <summary>Why this route</summary>
               <p style={{ marginTop: 8 }}>
-                Routes are compared in order: No Travel miles, Severe miles, High miles, average
-                risk, and travel time. The first step where routes differ decides.
+                Routes are compared in order: verified weather coverage, No Travel miles, Severe
+                miles, High miles, average risk, and travel time. The first step where routes
+                differ decides.
               </p>
               <table className="rank">
                 <thead>
                   <tr>
                     <th>Route</th>
+                    <th>Coverage</th>
                     <th>No Travel</th>
                     <th>Severe</th>
                     <th>High</th>
@@ -52,8 +61,9 @@ export function RecommendationBanner({ data, loadLb }: RecommendationBannerProps
                     <tr key={r.id} className={r.id === winner.id ? "is-win" : undefined}>
                       <td>
                         {r.name}
-                        {r.blocked ? " (No Travel)" : ""}
+                        {r.blocked ? " (No Travel)" : r.insufficient_coverage ? " (Unverified)" : ""}
                       </td>
+                      <td>{formatNumber(r.weather_coverage_pct, 0)}%</td>
                       <td>{formatNumber(r.miles_by_level["4"] ?? 0, 1)}</td>
                       <td>{formatNumber(r.miles_by_level["3"] ?? 0, 1)}</td>
                       <td>{formatNumber(r.miles_by_level["2"] ?? 0, 1)}</td>
@@ -64,7 +74,8 @@ export function RecommendationBanner({ data, loadLb }: RecommendationBannerProps
                 </tbody>
               </table>
               <p style={{ fontSize: 12, color: "var(--muted)" }}>
-                Routes with No Travel segments are blocked unless all options are blocked.
+                Routes with No Travel segments or insufficient weather coverage (&lt;80%) are not
+                recommended over verified safe routes.
               </p>
             </details>
           </div>

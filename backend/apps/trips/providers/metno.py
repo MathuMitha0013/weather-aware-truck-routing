@@ -132,9 +132,31 @@ class MetNoWeatherProvider(WeatherProvider):
 class ResilientWeatherProvider(WeatherProvider):
     """Primary Open-Meteo provider with automatic MET Norway fallback on rate-limit errors."""
 
+    FALLBACK_NOTICE = (
+        "Weather forecast fallback active: Open-Meteo is temporarily rate-limited, "
+        "so MET Norway Locationforecast is being used. Snowfall values are approximated "
+        "from precipitation and temperature, and forecasts beyond ~60 hours use 6-hour intervals."
+    )
+
     def __init__(self, primary: WeatherProvider, fallback: WeatherProvider) -> None:
         self.primary = primary
         self.fallback = fallback
+
+    def get_hourly_forecast_with_notices(
+        self,
+        coordinates: Sequence[tuple[float, float]],
+        start_utc: datetime,
+        end_utc: datetime,
+    ) -> tuple[dict[tuple[float, float], list[HourlyWeatherPoint]], list[str]]:
+        try:
+            return self.primary.get_hourly_forecast(coordinates, start_utc, end_utc), []
+        except Exception as exc:
+            if "429" in str(exc):
+                return (
+                    self.fallback.get_hourly_forecast(coordinates, start_utc, end_utc),
+                    [self.FALLBACK_NOTICE],
+                )
+            raise
 
     def get_hourly_forecast(
         self,
@@ -142,9 +164,5 @@ class ResilientWeatherProvider(WeatherProvider):
         start_utc: datetime,
         end_utc: datetime,
     ) -> dict[tuple[float, float], list[HourlyWeatherPoint]]:
-        try:
-            return self.primary.get_hourly_forecast(coordinates, start_utc, end_utc)
-        except Exception as exc:
-            if "429" in str(exc):
-                return self.fallback.get_hourly_forecast(coordinates, start_utc, end_utc)
-            raise
+        forecasts, _ = self.get_hourly_forecast_with_notices(coordinates, start_utc, end_utc)
+        return forecasts

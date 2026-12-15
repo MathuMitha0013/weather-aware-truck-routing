@@ -1,5 +1,5 @@
 import { memo, type KeyboardEvent } from "react";
-import { RiskLevelIcon, StarIcon } from "./Icons";
+import { AlertIcon, RiskLevelIcon, StarIcon } from "./Icons";
 import { RiskBar } from "./RiskBar";
 import type { RiskLevel, RouteResult } from "../types/trip";
 import {
@@ -12,6 +12,7 @@ import {
 
 interface RouteCardProps {
   route: RouteResult;
+  originTimezone?: string;
   selected: boolean;
   recommended: boolean;
   isFastest: boolean;
@@ -21,6 +22,7 @@ interface RouteCardProps {
 
 export const RouteCard = memo(function RouteCard({
   route,
+  originTimezone,
   selected,
   recommended,
   isFastest,
@@ -31,6 +33,7 @@ export const RouteCard = memo(function RouteCard({
   const severeCount = route.checkpoints.filter((c) => c.risk.level === 3).length;
   const roundedLevel = Math.min(4, Math.max(0, Math.round(route.average_risk))) as RiskLevel;
   const routeColor = ROUTE_COLORS[route.id] ?? "var(--route-a)";
+  const hasMissingWeather = route.weather_coverage_pct < 100 || route.unavailable_miles > 0;
 
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -82,7 +85,7 @@ export const RouteCard = memo(function RouteCard({
           <span>Duration</span>
         </div>
         <div className="stat">
-          <b>{formatEta(route.eta_iso)}</b>
+          <b>{formatEta(route.eta_iso, originTimezone)}</b>
           <span>ETA</span>
         </div>
       </div>
@@ -97,12 +100,25 @@ export const RouteCard = memo(function RouteCard({
           </b>
         </span>
         <span>
+          Coverage <b>{formatNumber(route.weather_coverage_pct, 0)}%</b>
+        </span>
+        <span>
           High checkpoints <b>{highCount}</b>
         </span>
         <span>
           Severe checkpoints <b>{severeCount}</b>
         </span>
       </div>
+
+      {hasMissingWeather && (
+        <div className="notice" style={{ marginTop: "var(--s-1)" }} role="status">
+          <AlertIcon />
+          <span>
+            Unverified Weather: {formatNumber(route.weather_coverage_pct, 0)}% forecast coverage (
+            {formatNumber(route.unavailable_miles, 1)} mi unavailable)
+          </span>
+        </div>
+      )}
 
       {route.blocked && (
         <div className="nt-warn">

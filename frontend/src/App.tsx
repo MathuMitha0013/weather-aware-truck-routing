@@ -11,13 +11,16 @@ import { TopBar } from "./components/TopBar";
 import { TripForm } from "./components/TripForm";
 import { useTheme } from "./hooks/useTheme";
 import type { AnalyzeRequest, HeatmapVariable, MapLayerMode } from "./types/trip";
-import { defaultDepartureLocal } from "./utils/format";
+import { defaultDepartureInTimezone } from "./utils/format";
 
 export function App() {
   const { theme, toggleTheme } = useTheme();
   const [methodologyOpen, setMethodologyOpen] = useState(false);
-  const [departureIso, setDepartureIso] = useState(defaultDepartureLocal);
+  const [departureIso, setDepartureIso] = useState(() =>
+    defaultDepartureInTimezone("America/Denver"),
+  );
   const [lastRequest, setLastRequest] = useState<AnalyzeRequest | null>(null);
+  const [analysisSeq, setAnalysisSeq] = useState(0);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [highlightedCp, setHighlightedCp] = useState<number | null>(null);
   const [layer, setLayer] = useState<MapLayerMode>("routes");
@@ -29,6 +32,7 @@ export function App() {
       const initialRoute = res.recommended_route_id ?? res.routes[0]?.id ?? null;
       setSelectedRouteId(initialRoute);
       setHighlightedCp(null);
+      setAnalysisSeq((s) => s + 1);
     },
   });
 
@@ -119,6 +123,7 @@ export function App() {
                     <RouteCard
                       key={route.id}
                       route={route}
+                      originTimezone={data.origin_timezone}
                       selected={selectedRoute?.id === route.id}
                       recommended={data.recommended_route_id === route.id}
                       isFastest={route.duration_s === fastestDuration}
@@ -131,6 +136,7 @@ export function App() {
                 {selectedRoute && (
                   <CheckpointTable
                     routeName={selectedRoute.name}
+                    originTimezone={data.origin_timezone}
                     checkpoints={selectedRoute.checkpoints}
                     highlightedIndex={highlightedCp}
                     onSelectCheckpoint={setHighlightedCp}
@@ -143,12 +149,14 @@ export function App() {
 
         <MapView
           routes={data?.routes ?? []}
+          analysisSeq={analysisSeq}
           selectedRouteId={selectedRoute?.id ?? null}
           highlightedCheckpoint={highlightedCp}
           theme={theme}
           layer={layer}
           heatKind={heatKind}
           departureIso={data?.departure_iso ?? departureIso}
+          originTimezone={data?.origin_timezone}
           loadLb={lastRequest?.load_lb ?? 45000}
           intervalMiles={lastRequest?.interval_miles ?? 25}
           onSelectRoute={handleSelectRoute}

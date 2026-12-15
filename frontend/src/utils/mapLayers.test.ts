@@ -50,6 +50,9 @@ const sampleRoute: RouteResult = {
   },
   checkpoints: [sampleCp],
   miles_by_level: { "0": 75, "1": 0, "2": 0, "3": 25, "4": 0 },
+  unavailable_miles: 0,
+  weather_coverage_pct: 100,
+  insufficient_coverage: false,
   average_risk: 0.75,
   blocked: false,
   rank: 1,
@@ -78,9 +81,11 @@ describe("mapLayers GeoJSON builders", () => {
     ]);
   });
 
-  it("escapes HTML in popup text", () => {
-    const html = formatCheckpointPopupHtml(sampleCp);
+  it("escapes HTML in popup text and formats ETA in origin timezone", () => {
+    const html = formatCheckpointPopupHtml(sampleCp, "America/Denver");
     expect(html).toContain("I-70 &lt;East&gt;");
     expect(html).toContain("Raised to Severe: 41 mph wind with 45,000 lb load");
+    expect(html).toContain("7:00 AM");
+    expect(html).toContain("MST");
   });
 });

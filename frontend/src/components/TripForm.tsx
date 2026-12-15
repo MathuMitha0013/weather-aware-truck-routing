@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type FormEvent, type KeyboardEvent } from "
 import { fetchGeocode } from "../api/client";
 import { useGeocode } from "../hooks/useGeocode";
 import type { AnalyzeRequest, GeocodeSuggestion, IntervalMiles, LocationInput } from "../types/trip";
-import { defaultDepartureLocal } from "../utils/format";
+import { defaultDepartureInTimezone } from "../utils/format";
 
 interface LocationAutocompleteProps {
   id: string;
@@ -37,7 +37,12 @@ function LocationAutocomplete({
   }, [suggestions]);
 
   const choose = (item: GeocodeSuggestion) => {
-    onSelect({ label: item.label, lat: item.lat, lng: item.lng });
+    onSelect({
+      label: item.label,
+      lat: item.lat,
+      lng: item.lng,
+      timezone: item.timezone,
+    });
     onTextChange(item.label);
     setOpen(false);
     setActiveIdx(-1);
@@ -122,8 +127,18 @@ interface TripFormProps {
   onSubmit: (request: AnalyzeRequest) => void;
 }
 
-const DEFAULT_ORIGIN: LocationInput = { label: "Denver, CO", lat: 39.7392, lng: -104.9903 };
-const DEFAULT_DEST: LocationInput = { label: "Kansas City, MO", lat: 39.0997, lng: -94.5786 };
+const DEFAULT_ORIGIN: LocationInput = {
+  label: "Denver, CO",
+  lat: 39.7392,
+  lng: -104.9903,
+  timezone: "America/Denver",
+};
+const DEFAULT_DEST: LocationInput = {
+  label: "Kansas City, MO",
+  lat: 39.0997,
+  lng: -94.5786,
+  timezone: "America/Chicago",
+};
 
 export function TripForm({
   isLoading,
@@ -138,6 +153,7 @@ export function TripForm({
   const [destLoc, setDestLoc] = useState<LocationInput | null>(DEFAULT_DEST);
   const [loadText, setLoadText] = useState("45000");
   const [interval, setIntervalMiles] = useState<IntervalMiles>(25);
+  const [departureTouched, setDepartureTouched] = useState(false);
 
   const [errors, setErrors] = useState<{
     origin?: string;
@@ -146,6 +162,14 @@ export function TripForm({
     load_lb?: string;
   }>({});
   const [resolving, setResolving] = useState(false);
+
+  const handleOriginSelect = (loc: LocationInput) => {
+    setOriginLoc(loc);
+    setErrors((prev) => ({ ...prev, origin: undefined }));
+    if (!departureTouched && loc.timezone) {
+      onDepartureChange(defaultDepartureInTimezone(loc.timezone));
+    }
+  };
 
   const validateLoad = (raw: string): string | undefined => {
     if (raw.trim() === "") return "Enter a load weight between 0 and 80,000 lb.";
@@ -176,25 +200,39 @@ export function TripForm({
       let resolvedDest = destLoc && destLoc.label === destText ? destLoc : null;
 
       if (!resolvedOrigin) {
-        const matches = await fetchGeocode(originText);
-        if (matches.length > 0) {
-          resolvedOrigin = matches[0];
-          setOriginLoc(resolvedOrigin);
-          setOriginText(resolvedOrigin.label);
-        } else {
-          nextErrors.origin = "Could not find this origin. Choose a suggestion from the list.";
+        try {
+          const matches = await fetchGeocode(originText);
+          if (matches.length > 0) {
+            resolvedOrigin = matches[0];
+            setOriginLoc(resolvedOrigin);
+            setOriginText(resolvedOrigin.label);
+          } else {
+            nextErrors.origin = "Could not find this origin. Choose a suggestion from the list.";
+          }
+        } catch (err) {
+          nextErrors.origin =
+            err instanceof Error
+              ? err.message
+              : "Location lookup failed. Please check your connection and try again.";
         }
       }
 
       if (!resolvedDest) {
-        const matches = await fetchGeocode(destText);
-        if (matches.length > 0) {
-          resolvedDest = matches[0];
-          setDestLoc(resolvedDest);
-          setDestText(resolvedDest.label);
-        } else {
+        try {
+          const matches = await fetchGeocode(destText);
+          if (matches.length > 0) {
+            resolvedDest = matches[0];
+            setDestLoc(resolvedDest);
+            setDestText(resolvedDest.label);
+          } else {
+            nextErrors.destination =
+              "Could not find this destination. Choose a suggestion from the list.";
+          }
+        } catch (err) {
           nextErrors.destination =
-            "Could not find this destination. Choose a suggestion from the list.";
+            err instanceof Error
+              ? err.message
+              : "Location lookup failed. Please check your connection and try again.";
         }
       }
 
@@ -208,6 +246,7 @@ export function TripForm({
         origin: resolvedOrigin,
         destination: resolvedDest,
         departure_iso: departureIso,
+        timezone: resolvedOrigin.timezone,
         load_lb: Number(loadText),
         interval_miles: interval,
       });
@@ -218,6 +257,7 @@ export function TripForm({
 
   const depErr = errors.departure_iso ?? serverErrors?.departure_iso?.[0];
   const loadErr = errors.load_lb ?? serverErrors?.load_lb?.[0];
+  const originTz = originLoc?.timezone;
 
   return (
     <form className="card" onSubmit={handleSubmit} noValidate>
@@ -233,7 +273,7 @@ export function TripForm({
           setOriginText(t);
           if (originLoc && originLoc.label !== t) setOriginLoc(null);
         }}
-        onSelect={setOriginLoc}
+        onSelect={handleOriginSelect}
       />
 
       <LocationAutocomplete
@@ -255,13 +295,20 @@ export function TripForm({
           <input
             id="depart"
             type="datetime-local"
-            value={departureIso || defaultDepartureLocal()}
+            value={departureIso || defaultDepartureInTimezone(originTz)}
+            aria-describedby="departHelp"
             aria-invalid={Boolean(depErr)}
             onChange={(e) => {
+              setDepartureTouched(true);
               onDepartureChange(e.target.value);
               setErrors((prev) => ({ ...prev, departure_iso: undefined }));
             }}
           />
+          {!depErr && (
+            <span className="field__help" id="departHelp">
+              {originTz ? `Origin TZ: ${originTz}` : "Origin local time"}
+            </span>
+          )}
           {depErr && (
             <span className="field__error" role="alert">
               {depErr}

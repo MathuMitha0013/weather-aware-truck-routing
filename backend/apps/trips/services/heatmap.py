@@ -116,19 +116,25 @@ def build_corridor_heatmap(
 
     # Single batched call (increase chunk_size temporarily if provider or wrapped primary supports it)
     target_provider = getattr(weather_provider, "primary", weather_provider)
+    fetch_fn = getattr(
+        weather_provider,
+        "get_hourly_forecast_with_notices",
+        weather_provider.get_hourly_forecast,
+    )
     if hasattr(target_provider, "chunk_size"):
         orig_chunk = target_provider.chunk_size
         target_provider.chunk_size = max(orig_chunk, len(grid_points))
         try:
-            forecasts = weather_provider.get_hourly_forecast(
-                grid_points, dep_utc, dep_utc + timedelta(hours=HEATMAP_HOURS)
-            )
+            raw_res = fetch_fn(grid_points, dep_utc, dep_utc + timedelta(hours=HEATMAP_HOURS))
         finally:
             target_provider.chunk_size = orig_chunk
     else:
-        forecasts = weather_provider.get_hourly_forecast(
-            grid_points, dep_utc, dep_utc + timedelta(hours=HEATMAP_HOURS)
-        )
+        raw_res = fetch_fn(grid_points, dep_utc, dep_utc + timedelta(hours=HEATMAP_HOURS))
+
+    if isinstance(raw_res, tuple):
+        forecasts, provider_notices = raw_res
+    else:
+        forecasts, provider_notices = raw_res, []
 
     features: list[dict[str, Any]] = []
     for p_lat, p_lng in grid_points:
@@ -177,6 +183,8 @@ def build_corridor_heatmap(
         "type": "FeatureCollection",
         "hours": HEATMAP_HOURS,
         "departure_iso": dep_local.isoformat(),
+        "origin_timezone": origin_tz.key,
         "point_count": len(features),
+        "warnings": list(provider_notices),
         "features": features,
     }

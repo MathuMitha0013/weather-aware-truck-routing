@@ -1,8 +1,10 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { PauseIcon, PlayIcon } from "./Icons";
+import { formatEta } from "../utils/format";
 
 interface ForecastSliderProps {
   departureIso: string;
+  timeZone?: string;
   disabled?: boolean;
   onHourChange: (hour: number) => void;
 }
@@ -11,6 +13,7 @@ const TICKS = [0, 6, 12, 18, 24, 30, 36, 42, 48];
 
 export const ForecastSlider = memo(function ForecastSlider({
   departureIso,
+  timeZone,
   disabled = false,
   onHourChange,
 }: ForecastSliderProps) {
@@ -41,13 +44,7 @@ export const ForecastSlider = memo(function ForecastSlider({
     ? new Date(Date.now() + hour * 3600_000)
     : new Date(baseDate.getTime() + hour * 3600_000);
 
-  const labelText = `+${hour}h, ${targetDate.toLocaleString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  })}`;
+  const labelText = `+${hour}h, ${formatEta(targetDate.toISOString(), timeZone, true)}`;
 
   return (
     <div className="forecast panelbox">

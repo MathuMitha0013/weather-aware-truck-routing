@@ -10,12 +10,14 @@ export interface GeocodeSuggestion {
   label: string;
   lat: number;
   lng: number;
+  timezone?: string;
 }
 
 export interface LocationInput {
   lat: number;
   lng: number;
   label: string;
+  timezone?: string;
 }
 
 export interface AnalyzeRequest {
@@ -73,6 +75,9 @@ export interface RouteResult {
   geometry: RouteGeometry;
   checkpoints: CheckpointItem[];
   miles_by_level: Record<string, number>;
+  unavailable_miles: number;
+  weather_coverage_pct: number;
+  insufficient_coverage: boolean;
   average_risk: number;
   blocked: boolean;
   rank: number;
@@ -92,6 +97,7 @@ export interface AnalyzeResponse {
   recommended_route_id: string | null;
   why: RecommendationWhy;
   all_blocked: boolean;
+  all_unverified: boolean;
   partial: boolean;
   warnings: string[];
   risk_labels: Record<string, string>;
@@ -117,7 +123,9 @@ export interface HeatmapResponse {
   type: "FeatureCollection";
   hours: number;
   departure_iso: string;
+  origin_timezone?: string;
   point_count: number;
+  warnings?: string[];
   features: HeatmapFeature[];
 }
 

@@ -14,8 +14,8 @@ import type {
 import { LEVEL_LABELS } from "../utils/format";
 import {
   buildHeatmapColorExpression,
+  buildHeatmapOpacityExpression,
   buildHeatmapRadiusExpression,
-  buildHeatmapWeightExpression,
 } from "../utils/heatmapExpressions";
 import {
   buildCheckpointsGeoJson,
@@ -28,12 +28,14 @@ import {
 
 interface MapViewProps {
   routes: RouteResult[];
+  analysisSeq: number;
   selectedRouteId: string | null;
   highlightedCheckpoint: number | null;
   theme: "light" | "dark";
   layer: MapLayerMode;
   heatKind: HeatmapVariable;
   departureIso: string;
+  originTimezone?: string;
   loadLb: number;
   intervalMiles: IntervalMiles;
   onSelectRoute: (routeId: string) => void;
@@ -47,12 +49,14 @@ const EMPTY_HEATMAP = { type: "FeatureCollection" as const, features: [] };
 
 export const MapView = memo(function MapView({
   routes,
+  analysisSeq,
   selectedRouteId,
   highlightedCheckpoint,
   theme,
   layer,
   heatKind,
   departureIso,
+  originTimezone,
   loadLb,
   intervalMiles,
   onSelectRoute,
@@ -74,6 +78,8 @@ export const MapView = memo(function MapView({
   selectedRouteIdRef.current = selectedRouteId;
   const heatKindRef = useRef(heatKind);
   heatKindRef.current = heatKind;
+  const originTimezoneRef = useRef(originTimezone);
+  originTimezoneRef.current = originTimezone;
   const onSelectRouteRef = useRef(onSelectRoute);
   onSelectRouteRef.current = onSelectRoute;
   const onSelectCheckpointRef = useRef(onSelectCheckpoint);
@@ -84,6 +90,7 @@ export const MapView = memo(function MapView({
   const heatmapQuery = useQuery({
     queryKey: [
       "route-heatmap",
+      analysisSeq,
       selectedRoute?.id ?? null,
       selectedRoute?.geometry ?? null,
       departureIso,
@@ -94,6 +101,7 @@ export const MapView = memo(function MapView({
       fetchRouteHeatmap({
         geometry: selectedRoute!.geometry,
         departure_iso: departureIso,
+        timezone: originTimezone,
         load_lb: loadLb,
         interval_miles: intervalMiles,
       }),
@@ -128,19 +136,20 @@ export const MapView = memo(function MapView({
         type: "geojson",
         data: EMPTY_HEATMAP,
       });
+      // Soft-blurred circle corridor layer preserves exact per-level colors (0..4)
+      // and keeps Low (0) clearly visible without additive kernel density over-saturation.
       map.addLayer({
         id: "corridor-heatmap",
-        type: "heatmap",
+        type: "circle",
         source: "heatmap-source",
         layout: {
           visibility: "none",
         },
         paint: {
-          "heatmap-weight": buildHeatmapWeightExpression(0, heatKindRef.current),
-          "heatmap-intensity": 1.25,
-          "heatmap-color": buildHeatmapColorExpression(heatKindRef.current),
-          "heatmap-radius": buildHeatmapRadiusExpression(),
-          "heatmap-opacity": 0.78,
+          "circle-radius": buildHeatmapRadiusExpression(),
+          "circle-blur": 0.9,
+          "circle-color": buildHeatmapColorExpression(0, heatKindRef.current),
+          "circle-opacity": buildHeatmapOpacityExpression(0, heatKindRef.current),
         },
       });
 
@@ -335,10 +344,22 @@ export const MapView = memo(function MapView({
     heatSource.setData(heatmapQuery.data ?? EMPTY_HEATMAP);
   }, [heatmapQuery.data, mapReady]);
 
-  // Reset slider hour ref when a new trip's routes load
+  // Reset slider hour ref and paint expressions on every new successful analysis
   useEffect(() => {
     hourRef.current = 0;
-  }, [routes]);
+    const map = mapRef.current;
+    if (!map || !mapReady || !map.getLayer("corridor-heatmap")) return;
+    map.setPaintProperty(
+      "corridor-heatmap",
+      "circle-color",
+      buildHeatmapColorExpression(0, heatKindRef.current),
+    );
+    map.setPaintProperty(
+      "corridor-heatmap",
+      "circle-opacity",
+      buildHeatmapOpacityExpression(0, heatKindRef.current),
+    );
+  }, [analysisSeq, mapReady]);
 
   // Toggle heatmap visibility and variable paint properties
   useEffect(() => {
@@ -349,11 +370,15 @@ export const MapView = memo(function MapView({
       "visibility",
       layer === "heat" ? "visible" : "none",
     );
-    map.setPaintProperty("corridor-heatmap", "heatmap-color", buildHeatmapColorExpression(heatKind));
     map.setPaintProperty(
       "corridor-heatmap",
-      "heatmap-weight",
-      buildHeatmapWeightExpression(hourRef.current, heatKind),
+      "circle-color",
+      buildHeatmapColorExpression(hourRef.current, heatKind),
+    );
+    map.setPaintProperty(
+      "corridor-heatmap",
+      "circle-opacity",
+      buildHeatmapOpacityExpression(hourRef.current, heatKind),
     );
   }, [layer, heatKind, mapReady]);
 
@@ -367,8 +392,13 @@ export const MapView = memo(function MapView({
       if (!map || !map.getLayer("corridor-heatmap")) return;
       map.setPaintProperty(
         "corridor-heatmap",
-        "heatmap-weight",
-        buildHeatmapWeightExpression(hourRef.current, heatKindRef.current),
+        "circle-color",
+        buildHeatmapColorExpression(hourRef.current, heatKindRef.current),
+      );
+      map.setPaintProperty(
+        "corridor-heatmap",
+        "circle-opacity",
+        buildHeatmapOpacityExpression(hourRef.current, heatKindRef.current),
       );
     });
   }, []);
@@ -401,7 +431,7 @@ export const MapView = memo(function MapView({
 
     const popup = new maplibregl.Popup({ offset: 14, maxWidth: "260px" })
       .setLngLat([cp.lng, cp.lat])
-      .setHTML(formatCheckpointPopupHtml(cp))
+      .setHTML(formatCheckpointPopupHtml(cp, originTimezoneRef.current))
       .addTo(map);
 
     map.easeTo({ center: [cp.lng, cp.lat], duration: 300 });
@@ -411,6 +441,15 @@ export const MapView = memo(function MapView({
     });
     popupRef.current = popup;
   }, [selectedRoute, highlightedCheckpoint, mapReady]);
+
+  const heatmapNotice =
+    layer === "heat" && selectedRoute
+      ? heatmapQuery.isLoading
+        ? "Loading corridor heatmap…"
+        : heatmapQuery.isError
+          ? "Corridor heatmap unavailable"
+          : heatmapQuery.data?.warnings?.[0] ?? null
+      : null;
 
   return (
     <section className="mapwrap" aria-label="Route map">
@@ -468,13 +507,9 @@ export const MapView = memo(function MapView({
         )}
       </div>
 
-      {layer === "heat" && selectedRoute && (heatmapQuery.isLoading || heatmapQuery.isError) && (
-        <div className="map-ctl map-ctl--tr">
-          <div className="panelbox">
-            {heatmapQuery.isLoading
-              ? "Loading corridor heatmap…"
-              : "Corridor heatmap unavailable"}
-          </div>
+      {heatmapNotice && (
+        <div className="map-ctl map-ctl--tr" style={{ maxWidth: 300 }}>
+          <div className="panelbox">{heatmapNotice}</div>
         </div>
       )}
 
@@ -499,8 +534,9 @@ export const MapView = memo(function MapView({
       </div>
 
       <ForecastSlider
-        key={routes[0]?.eta_iso ?? "idle"}
+        key={analysisSeq}
         departureIso={departureIso}
+        timeZone={originTimezone}
         disabled={routes.length === 0}
         onHourChange={handleSliderHour}
       />

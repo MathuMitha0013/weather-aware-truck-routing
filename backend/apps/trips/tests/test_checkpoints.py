@@ -9,6 +9,7 @@ from apps.trips.services.checkpoints import (
     haversine_miles,
     interpolate_weather,
     sample_checkpoints,
+    summarize_route_coverage,
     summarize_route_risk,
 )
 
@@ -117,3 +118,34 @@ def test_summarize_route_risk_excludes_unavailable():
     )
     assert miles_by_level == {0: 10.0, 1: 0.0, 2: 20.0, 3: 0.0, 4: 0.0}
     assert avg_risk == pytest.approx((10.0 * 0 + 20.0 * 2) / 30.0)
+
+
+def test_summarize_route_coverage_tracks_unavailable_and_pct():
+    miles_by_level, avg_risk, unavailable_mi, coverage_pct = summarize_route_coverage(
+        [
+            (25.0, 0),
+            (25.0, 1),
+            (50.0, None),
+        ]
+    )
+    assert miles_by_level == {0: 25.0, 1: 25.0, 2: 0.0, 3: 0.0, 4: 0.0}
+    assert avg_risk == pytest.approx(0.5)
+    assert unavailable_mi == pytest.approx(50.0)
+    assert coverage_pct == pytest.approx(50.0)
+
+
+def test_dst_transition_preserves_elapsed_driving_time():
+    from apps.trips.services.analyze import parse_departure_to_local_and_utc, resolve_timezone
+
+    # 2026-03-08 02:00 AM America/Denver springs forward from MST (-07:00) to MDT (-06:00)
+    tz = resolve_timezone(39.7392, -104.9903)
+    assert tz.key == "America/Denver"
+    dep_local, dep_utc = parse_departure_to_local_and_utc("2026-03-08T01:30", tz)
+    assert dep_local.utcoffset() == timedelta(hours=-7)
+    assert dep_utc == datetime(2026, 3, 8, 8, 30, tzinfo=timezone.utc)
+
+    # 2 hours of driving reaches 10:30 UTC == 04:30 MDT (-06:00)
+    eta_local = (dep_utc + timedelta(hours=2)).astimezone(tz)
+    assert eta_local.hour == 4
+    assert eta_local.minute == 30
+    assert eta_local.utcoffset() == timedelta(hours=-6)

@@ -5,6 +5,7 @@ import { formatEta, formatNumber } from "../utils/format";
 
 interface CheckpointTableProps {
   routeName: string;
+  originTimezone?: string;
   checkpoints: CheckpointItem[];
   highlightedIndex: number | null;
   onSelectCheckpoint: (index: number) => void;
@@ -12,6 +13,7 @@ interface CheckpointTableProps {
 
 export const CheckpointTable = memo(function CheckpointTable({
   routeName,
+  originTimezone,
   checkpoints,
   highlightedIndex,
   onSelectCheckpoint,
@@ -62,7 +64,7 @@ export const CheckpointTable = memo(function CheckpointTable({
                 >
                   <td>{formatNumber(cp.mile, 1)}</td>
                   <td>{cp.place}</td>
-                  <td>{formatEta(cp.eta_iso)}</td>
+                  <td>{formatEta(cp.eta_iso, originTimezone)}</td>
                   <td>
                     {cp.weather.forecast_unavailable
                       ? "—"

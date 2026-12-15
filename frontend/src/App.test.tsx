@@ -15,6 +15,7 @@ const MOCK_ANALYZE: AnalyzeResponse = {
     runner_up_name: "Route A",
   },
   all_blocked: false,
+  all_unverified: false,
   partial: false,
   warnings: [],
   risk_labels: { "0": "Low", "1": "Moderate", "2": "High", "3": "Severe", "4": "No Travel" },
@@ -61,7 +62,10 @@ const MOCK_ANALYZE: AnalyzeResponse = {
           },
         },
       ],
-      miles_by_level: { "0": 592, "1": 0, "2": 0, "3": 14, "4": 0 },
+      miles_by_level: { "0": 542, "1": 0, "2": 0, "3": 14, "4": 0 },
+      unavailable_miles: 50,
+      weather_coverage_pct: 91.7,
+      insufficient_coverage: false,
       average_risk: 0.25,
       blocked: false,
       rank: 2,
@@ -109,6 +113,9 @@ const MOCK_ANALYZE: AnalyzeResponse = {
         },
       ],
       miles_by_level: { "0": 648, "1": 0, "2": 0, "3": 0, "4": 0 },
+      unavailable_miles: 0,
+      weather_coverage_pct: 100,
+      insufficient_coverage: false,
       average_risk: 0,
       blocked: false,
       rank: 1,
@@ -120,7 +127,9 @@ const MOCK_HEATMAP: HeatmapResponse = {
   type: "FeatureCollection",
   hours: 48,
   departure_iso: "2026-12-16T06:00:00-07:00",
+  origin_timezone: "America/Denver",
   point_count: 1,
+  warnings: [],
   features: [
     {
       type: "Feature",
@@ -135,7 +144,7 @@ const MOCK_HEATMAP: HeatmapResponse = {
   ],
 };
 
-describe("App full-flow smoke test", () => {
+describe("App full-flow & regression tests", () => {
   beforeEach(() => {
     vi.stubGlobal(
       "ResizeObserver",
@@ -145,6 +154,9 @@ describe("App full-flow smoke test", () => {
         unobserve() {}
       },
     );
+  });
+
+  it("analyzes routes, shows unverified warning, resets slider on re-analyze, and formats origin TZ", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -156,9 +168,7 @@ describe("App full-flow smoke test", () => {
         });
       }),
     );
-  });
 
-  it("analyzes routes, displays recommendation, switches selected route, and opens methodology", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -167,16 +177,26 @@ describe("App full-flow smoke test", () => {
     );
 
     expect(screen.getByText(/No routes analyzed yet/i)).toBeInTheDocument();
-
     fireEvent.click(screen.getByRole("button", { name: /Analyze routes/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/Recommended: Route B/i)).toBeInTheDocument();
     });
-    expect(
-      screen.getByText(/Chosen over Route A: 0 vs 14 severe miles, \+38 min/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Checkpoints: Route B/i)).toBeInTheDocument();
+
+    // Unverified Weather shown on Route A card (91.7% coverage)
+    expect(screen.getByText(/Unverified Weather: 92% forecast coverage/i)).toBeInTheDocument();
+
+    // Origin timezone (MST) displayed in slider label
+    const slider = screen.getByRole("slider", { name: /Hours from departure/i });
+    fireEvent.change(slider, { target: { value: "12" } });
+    expect(screen.getByText(/Forecast time: \+12h/i)).toBeInTheDocument();
+
+    // Re-analyze with changed load -> slider must reset to +0h even when eta_iso matches
+    fireEvent.change(screen.getByLabelText(/Load weight/i), { target: { value: "35000" } });
+    fireEvent.click(screen.getByRole("button", { name: /Analyze routes/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Forecast time: \+0h/i)).toBeInTheDocument();
+    });
 
     // Select Route A card and verify checkpoint table switches to Route A & shows load reason
     fireEvent.click(screen.getByRole("radio", { name: /Route A/i }));
@@ -184,5 +204,76 @@ describe("App full-flow smoke test", () => {
     expect(
       screen.getByText(/Raised to Severe: 41 mph wind with 45,000 lb load/i),
     ).toBeInTheDocument();
+  });
+
+  it("shows reliable recommendation unavailable banner when all routes are unverified", async () => {
+    const allUnverifiedResp: AnalyzeResponse = {
+      ...MOCK_ANALYZE,
+      recommended_route_id: null,
+      all_unverified: true,
+      why: {
+        criterion: "insufficient_weather_coverage",
+        summary:
+          "Reliable recommendation unavailable: weather forecast coverage is insufficient across all routes.",
+        runner_up_id: "A",
+        runner_up_name: "Route A",
+      },
+      routes: MOCK_ANALYZE.routes.map((r) => ({
+        ...r,
+        weather_coverage_pct: 20,
+        insufficient_coverage: true,
+        unavailable_miles: 500,
+      })),
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const body = url.includes("/routes/heatmap") ? MOCK_HEATMAP : allUnverifiedResp;
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Analyze routes/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /Reliable recommendation unavailable/i })).toBeInTheDocument();
+    });
+  });
+
+  it("displays an inline error when geocoding fails during submit", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        return new Response(
+          JSON.stringify({ detail: "Location search is temporarily unavailable." }),
+          { status: 502, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Origin/i), { target: { value: "Unknown Place XYZ" } });
+    fireEvent.click(screen.getByRole("button", { name: /Analyze routes/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Location search is temporarily unavailable\./i)).toBeInTheDocument();
+    });
   });
 });

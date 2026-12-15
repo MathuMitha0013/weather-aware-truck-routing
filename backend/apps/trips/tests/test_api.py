@@ -47,6 +47,7 @@ def test_geocode_endpoint_and_validation(client, monkeypatch):
     ok = client.get("/api/v1/geocode?q=Denver")
     assert ok.status_code == 200
     assert ok.json()["suggestions"][0]["label"] == "Denver, CO"
+    assert ok.json()["suggestions"][0]["timezone"] == "America/Denver"
 
     # Second call should be served from cache
     ok2 = client.get("/api/v1/geocode?q=denver")
@@ -210,6 +211,39 @@ def test_analyze_forecast_unavailable_warning(client, monkeypatch):
     assert any(
         cp["weather"]["forecast_unavailable"] is True for cp in body["routes"][0]["checkpoints"]
     )
+    assert body["all_unverified"] is True
+    assert body["recommended_route_id"] is None
+    assert body["routes"][0]["weather_coverage_pct"] < 80.0
+    assert body["routes"][0]["insufficient_coverage"] is True
+
+
+def test_analyze_surfaces_weather_fallback_warning(client, monkeypatch):
+    class FallbackNoticeWeather(FakeWeatherProvider):
+        def get_hourly_forecast_with_notices(self, coords, start_utc, end_utc):
+            return (
+                self.get_hourly_forecast(coords, start_utc, end_utc),
+                ["Weather forecast fallback active: MET Norway approximated snowfall."],
+            )
+
+    monkeypatch.setattr("apps.trips.api.views.get_routing_provider", lambda: FakeRoutingProvider())
+    monkeypatch.setattr("apps.trips.api.views.get_weather_provider", lambda: FallbackNoticeWeather())
+
+    resp = client.post(
+        "/api/v1/routes/analyze",
+        data={
+            "origin": {"lat": 39.7392, "lng": -104.9903, "label": "Denver, CO"},
+            "destination": {"lat": 39.0997, "lng": -94.5786, "label": "Kansas City, MO"},
+            "departure_iso": _future_iso(2),
+            "load_lb": 20000,
+            "interval_miles": 50,
+        },
+        format="json",
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert any("MET Norway" in w for w in body["warnings"])
+    assert body["all_unverified"] is False
+    assert body["routes"][0]["weather_coverage_pct"] == pytest.approx(100.0)
 
 
 def test_analyze_validation_400_and_upstream_502(client, monkeypatch):

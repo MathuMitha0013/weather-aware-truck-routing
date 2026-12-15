@@ -271,16 +271,28 @@ def summarize_route_risk(
 
     Checkpoints with level=None (forecast_unavailable) are excluded from scoring.
     """
+    miles_by_level, avg_risk, _, _ = summarize_route_coverage(checkpoints_with_levels)
+    return miles_by_level, avg_risk
+
+
+def summarize_route_coverage(
+    checkpoints_with_levels: Sequence[tuple[float, int | None]],
+) -> tuple[dict[int, float], float, float, float]:
+    """Return (miles_by_level, average_risk, unavailable_miles, weather_coverage_pct)."""
     miles_by_level: dict[int, float] = {0: 0.0, 1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0}
     scored_miles = 0.0
+    unavailable_miles = 0.0
     weighted_sum = 0.0
 
     for owned_miles, level in checkpoints_with_levels:
         if level is None:
+            unavailable_miles += owned_miles
             continue
         miles_by_level[level] += owned_miles
         scored_miles += owned_miles
         weighted_sum += owned_miles * level
 
+    total_miles = scored_miles + unavailable_miles
     avg_risk = (weighted_sum / scored_miles) if scored_miles > 0 else 0.0
-    return miles_by_level, avg_risk
+    coverage_pct = (scored_miles / total_miles) * 100.0 if total_miles > 0 else (100.0 if scored_miles > 0 or unavailable_miles == 0 else 0.0)
+    return miles_by_level, avg_risk, unavailable_miles, coverage_pct

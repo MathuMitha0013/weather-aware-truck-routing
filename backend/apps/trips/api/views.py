@@ -17,7 +17,7 @@ from apps.trips.providers.registry import (
     get_routing_provider,
     get_weather_provider,
 )
-from apps.trips.services.analyze import analyze_trip
+from apps.trips.services.analyze import analyze_trip, resolve_timezone
 from apps.trips.services.heatmap import build_corridor_heatmap
 
 from .serializers import AnalyzeRequestSerializer, HeatmapRequestSerializer, validate_departure_window
@@ -49,7 +49,7 @@ def geocode_view(request: Request) -> Response:
 
     provider = get_geocoding_provider()
     ttl = int(getattr(settings, "PROVIDER_CACHE_TTL_S", 1800))
-    cache_key = f"geo:{type(provider).__name__}:{hashlib.sha256(q.lower().encode()).hexdigest()[:24]}"
+    cache_key = f"geo:v2:{type(provider).__name__}:{hashlib.sha256(q.lower().encode()).hexdigest()[:24]}"
     cached = cache.get(cache_key)
     if cached is not None:
         return Response({"suggestions": cached})
@@ -62,7 +62,15 @@ def geocode_view(request: Request) -> Response:
             status=status.HTTP_502_BAD_GATEWAY,
         )
 
-    payload = [{"label": s.label, "lat": s.lat, "lng": s.lng} for s in suggestions]
+    payload = [
+        {
+            "label": s.label,
+            "lat": s.lat,
+            "lng": s.lng,
+            "timezone": resolve_timezone(s.lat, s.lng).key,
+        }
+        for s in suggestions
+    ]
     cache.set(cache_key, payload, timeout=ttl)
     return Response({"suggestions": payload})
 

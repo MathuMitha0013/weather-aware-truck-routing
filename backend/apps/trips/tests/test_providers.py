@@ -285,8 +285,9 @@ def test_metno_fallback_on_openmeteo_429():
     resilient = ResilientWeatherProvider(primary=om, fallback=metno)
 
     dep = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
-    res = resilient.get_hourly_forecast([(39.74, -104.99)], dep, dep)
+    res, notices = resilient.get_hourly_forecast_with_notices([(39.74, -104.99)], dep, dep)
     pt = res[(39.74, -104.99)][0]
     assert pt.wind_mph == pytest.approx(22.369, rel=1e-2)
     assert pt.rain_in_hr == pytest.approx(1.0)
     assert pt.snow_in_hr == pytest.approx(0.0)
+    assert notices == [ResilientWeatherProvider.FALLBACK_NOTICE]

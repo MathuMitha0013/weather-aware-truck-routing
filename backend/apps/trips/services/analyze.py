@@ -24,7 +24,7 @@ from apps.trips.services.checkpoints import (
     haversine_miles,
     interpolate_weather,
     sample_checkpoints,
-    summarize_route_risk,
+    summarize_route_coverage,
 )
 from apps.trips.services.recommend import RouteMetrics, recommend_routes
 from apps.trips.services.risk import LEVEL_LABELS, assess_risk
@@ -282,11 +282,17 @@ def analyze_trip(
             if cp.eta_utc > max_eta_utc:
                 max_eta_utc = cp.eta_utc
 
-    forecasts = weather_provider.get_hourly_forecast(
-        list(all_coords), dep_utc, max_eta_utc + timedelta(hours=1)
-    )
+    if hasattr(weather_provider, "get_hourly_forecast_with_notices"):
+        forecasts, provider_notices = weather_provider.get_hourly_forecast_with_notices(
+            list(all_coords), dep_utc, max_eta_utc + timedelta(hours=1)
+        )
+    else:
+        forecasts = weather_provider.get_hourly_forecast(
+            list(all_coords), dep_utc, max_eta_utc + timedelta(hours=1)
+        )
+        provider_notices = []
 
-    warnings: list[str] = []
+    warnings: list[str] = list(provider_notices)
     route_payloads: list[dict[str, Any]] = []
     metrics_list: list[RouteMetrics] = []
 
@@ -368,7 +374,9 @@ def analyze_trip(
                 "those segments were excluded from risk scoring."
             )
 
-        miles_by_level, avg_risk = summarize_route_risk(scoring_pairs)
+        miles_by_level, avg_risk, unavailable_mi, coverage_pct = summarize_route_coverage(
+            scoring_pairs
+        )
         metrics = RouteMetrics(
             id=rid,
             name=rname,
@@ -376,6 +384,8 @@ def analyze_trip(
             duration_s=dur_s,
             miles_by_level=miles_by_level,
             average_risk=avg_risk,
+            unavailable_miles=unavailable_mi,
+            weather_coverage_pct=coverage_pct,
         )
         metrics_list.append(metrics)
 
@@ -391,6 +401,9 @@ def analyze_trip(
                 "geometry": {"type": "LineString", "coordinates": opt.coordinates},
                 "checkpoints": cp_items,
                 "miles_by_level": {str(k): round(v, 2) for k, v in miles_by_level.items()},
+                "unavailable_miles": round(unavailable_mi, 2),
+                "weather_coverage_pct": round(coverage_pct, 1),
+                "insufficient_coverage": metrics.insufficient_coverage,
                 "average_risk": round(avg_risk, 2),
                 "blocked": metrics.blocked,
                 "rank": 0,  # populated below
@@ -415,6 +428,7 @@ def analyze_trip(
             "runner_up_name": rec.why.runner_up_name,
         },
         "all_blocked": rec.all_blocked,
+        "all_unverified": rec.all_unverified,
         "partial": partial,
         "warnings": warnings,
         "risk_labels": LEVEL_LABELS,

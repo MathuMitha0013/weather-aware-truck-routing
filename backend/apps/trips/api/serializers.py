@@ -66,9 +66,9 @@ def validate_departure_window(
         )
 
 
-class AnalyzeRequestSerializer(serializers.Serializer):
-    origin = LocationSerializer()
-    destination = LocationSerializer()
+class BaseTripRequestSerializer(serializers.Serializer):
+    """Shared validation for trip analysis and corridor heatmap endpoints."""
+
     departure_iso = serializers.CharField(max_length=64)
     timezone = serializers.CharField(required=False, allow_blank=True, allow_null=True, default=None)
     load_lb = StrictIntLoadField(
@@ -105,6 +105,11 @@ class AnalyzeRequestSerializer(serializers.Serializer):
             raise serializers.ValidationError(f"Unknown IANA timezone: '{value}'.") from exc
         return value
 
+
+class AnalyzeRequestSerializer(BaseTripRequestSerializer):
+    origin = LocationSerializer()
+    destination = LocationSerializer()
+
     def validate(self, attrs):
         origin = attrs["origin"]
         validate_departure_window(
@@ -128,43 +133,9 @@ class GeometrySerializer(serializers.Serializer):
     )
 
 
-class HeatmapRequestSerializer(serializers.Serializer):
+class HeatmapRequestSerializer(BaseTripRequestSerializer):
     route_id = serializers.CharField(required=False, allow_blank=False, max_length=64)
     geometry = GeometrySerializer(required=False)
-    departure_iso = serializers.CharField(max_length=64)
-    timezone = serializers.CharField(required=False, allow_blank=True, allow_null=True, default=None)
-    load_lb = StrictIntLoadField(
-        min_value=0,
-        max_value=MAX_LOAD_LB,
-        error_messages={
-            "min_value": "Load weight must be at least 0 lb.",
-            "max_value": "Load weight cannot exceed 80,000 lb.",
-        },
-    )
-    interval_miles = serializers.IntegerField(default=25)
-
-    def validate_departure_iso(self, value: str) -> str:
-        try:
-            datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise serializers.ValidationError(
-                "Enter a valid ISO-8601 departure date and time."
-            ) from exc
-        return value
-
-    def validate_interval_miles(self, value: int) -> int:
-        if value not in ALLOWED_INTERVALS:
-            raise serializers.ValidationError("Checkpoint interval must be 10, 25, or 50 miles.")
-        return value
-
-    def validate_timezone(self, value: str | None) -> str | None:
-        if not value:
-            return None
-        try:
-            ZoneInfo(value)
-        except ZoneInfoNotFoundError as exc:
-            raise serializers.ValidationError(f"Unknown IANA timezone: '{value}'.") from exc
-        return value
 
     def validate(self, attrs):
         if not attrs.get("geometry") and not attrs.get("route_id"):

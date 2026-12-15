@@ -15,15 +15,19 @@ def _route(
     low: float = 100.0,
     avg_risk: float = 0.0,
     duration_s: float = 3600.0,
+    unavailable_miles: float = 0.0,
+    weather_coverage_pct: float = 100.0,
 ) -> RouteMetrics:
     miles = {0: low, 1: moderate, 2: high, 3: severe, 4: no_travel}
     return RouteMetrics(
         id=rid,
         name=f"Route {rid}",
-        distance_mi=sum(miles.values()),
+        distance_mi=sum(miles.values()) + unavailable_miles,
         duration_s=duration_s,
         miles_by_level=miles,
         average_risk=avg_risk,
+        unavailable_miles=unavailable_miles,
+        weather_coverage_pct=weather_coverage_pct,
     )
 
 
@@ -106,7 +110,42 @@ def test_all_blocked_behavior():
 
     res = recommend_routes([r_a, r_b, r_c])
     assert res.all_blocked is True
+    assert res.all_unverified is False
     assert res.recommended_route_id is None
     assert [x.route.id for x in res.ranked] == ["B", "A", "C"]
     assert all(x.blocked for x in res.ranked)
     assert res.why.criterion == "all_blocked"
+
+
+def test_insufficient_weather_coverage_never_beats_verified_route():
+    r_unverified = _route(
+        "A",
+        low=0.0,
+        avg_risk=0.0,
+        duration_s=2000,
+        unavailable_miles=100.0,
+        weather_coverage_pct=0.0,
+    )
+    r_verified = _route(
+        "B",
+        low=0.0,
+        moderate=100.0,
+        avg_risk=1.0,
+        duration_s=4000,
+        unavailable_miles=0.0,
+        weather_coverage_pct=100.0,
+    )
+    res = recommend_routes([r_unverified, r_verified])
+    assert res.all_unverified is False
+    assert res.recommended_route_id == "B"
+    assert res.why.criterion == "weather_coverage"
+
+
+def test_all_insufficient_weather_coverage_returns_no_recommendation():
+    r_a = _route("A", low=40.0, unavailable_miles=60.0, weather_coverage_pct=40.0)
+    r_b = _route("B", low=0.0, unavailable_miles=100.0, weather_coverage_pct=0.0)
+    res = recommend_routes([r_a, r_b])
+    assert res.all_blocked is False
+    assert res.all_unverified is True
+    assert res.recommended_route_id is None
+    assert res.why.criterion == "insufficient_weather_coverage"
