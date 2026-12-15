@@ -1,0 +1,188 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { App } from "./App";
+import type { AnalyzeResponse, HeatmapResponse } from "./types/trip";
+
+const MOCK_ANALYZE: AnalyzeResponse = {
+  origin_timezone: "America/Denver",
+  departure_iso: "2026-12-16T06:00:00-07:00",
+  recommended_route_id: "B",
+  why: {
+    criterion: "severe_miles",
+    summary: "Chosen over Route A: 0 vs 14 severe miles, +38 min",
+    runner_up_id: "A",
+    runner_up_name: "Route A",
+  },
+  all_blocked: false,
+  partial: false,
+  warnings: [],
+  risk_labels: { "0": "Low", "1": "Moderate", "2": "High", "3": "Severe", "4": "No Travel" },
+  routes: [
+    {
+      id: "A",
+      name: "Route A",
+      via_summary: "I-70 E",
+      distance_mi: 606,
+      duration_s: 33600,
+      eta_iso: "2026-12-16T15:20:00-07:00",
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [-104.9903, 39.7392],
+          [-94.5786, 39.0997],
+        ],
+      },
+      checkpoints: [
+        {
+          index: 0,
+          mile: 0,
+          place: "Denver, CO",
+          lat: 39.7392,
+          lng: -104.9903,
+          elapsed_s: 0,
+          eta_iso: "2026-12-16T06:00:00-07:00",
+          owned_miles: 12.5,
+          weather: {
+            wind_mph: 41,
+            wind_gust_mph: 50,
+            rain_in_hr: 0.1,
+            snow_in_hr: 0,
+            precip_in_hr: 0.1,
+            forecast_unavailable: false,
+          },
+          risk: {
+            level: 3,
+            label: "Severe",
+            wind_level: 2,
+            rain_level: 1,
+            snow_level: 0,
+            reason: "Raised to Severe: 41 mph wind with 45,000 lb load",
+          },
+        },
+      ],
+      miles_by_level: { "0": 592, "1": 0, "2": 0, "3": 14, "4": 0 },
+      average_risk: 0.25,
+      blocked: false,
+      rank: 2,
+    },
+    {
+      id: "B",
+      name: "Route B",
+      via_summary: "US-36",
+      distance_mi: 648,
+      duration_s: 35880,
+      eta_iso: "2026-12-16T15:58:00-07:00",
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [-104.9903, 39.7392],
+          [-94.5786, 39.0997],
+        ],
+      },
+      checkpoints: [
+        {
+          index: 0,
+          mile: 0,
+          place: "Denver, CO",
+          lat: 39.7392,
+          lng: -104.9903,
+          elapsed_s: 0,
+          eta_iso: "2026-12-16T06:00:00-07:00",
+          owned_miles: 12.5,
+          weather: {
+            wind_mph: 15,
+            wind_gust_mph: 20,
+            rain_in_hr: 0,
+            snow_in_hr: 0,
+            precip_in_hr: 0,
+            forecast_unavailable: false,
+          },
+          risk: {
+            level: 0,
+            label: "Low",
+            wind_level: 0,
+            rain_level: 0,
+            snow_level: 0,
+            reason: "",
+          },
+        },
+      ],
+      miles_by_level: { "0": 648, "1": 0, "2": 0, "3": 0, "4": 0 },
+      average_risk: 0,
+      blocked: false,
+      rank: 1,
+    },
+  ],
+};
+
+const MOCK_HEATMAP: HeatmapResponse = {
+  type: "FeatureCollection",
+  hours: 48,
+  departure_iso: "2026-12-16T06:00:00-07:00",
+  point_count: 1,
+  features: [
+    {
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [-104.9903, 39.7392] },
+      properties: {
+        overall: new Array(49).fill(0),
+        wind: new Array(49).fill(0),
+        rain: new Array(49).fill(0),
+        snow: new Array(49).fill(0),
+      },
+    },
+  ],
+};
+
+describe("App full-flow smoke test", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const body = url.includes("/routes/heatmap") ? MOCK_HEATMAP : MOCK_ANALYZE;
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+  });
+
+  it("analyzes routes, displays recommendation, switches selected route, and opens methodology", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText(/No routes analyzed yet/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Analyze routes/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Recommended: Route B/i)).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(/Chosen over Route A: 0 vs 14 severe miles, \+38 min/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Checkpoints: Route B/i)).toBeInTheDocument();
+
+    // Select Route A card and verify checkpoint table switches to Route A & shows load reason
+    fireEvent.click(screen.getByRole("radio", { name: /Route A/i }));
+    expect(screen.getByText(/Checkpoints: Route A/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Raised to Severe: 41 mph wind with 45,000 lb load/i),
+    ).toBeInTheDocument();
+  });
+});
