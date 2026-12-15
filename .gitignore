@@ -19,3 +19,7 @@ frontend/dist/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local reference / prompt files (excluded from remote repo)
+ANTIGRAVITY_PROMPT.md
+design/
